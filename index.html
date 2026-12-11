@@ -1,0 +1,119 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Chat</title>
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+
+<header>
+  <button class="text-btn chats-toggle" id="sidebarToggle" type="button" aria-label="Toggle chats sidebar" title="Toggle chats sidebar">☰ <span>Chats</span></button>
+  <span class="wordmark">chat</span>
+  <div class="spacer"></div>
+  <span class="meta" id="modelBadge">No key yet</span>
+  <button class="text-btn" id="cssViewerBtn" type="button">View model's CSS</button>
+  <button class="text-btn" id="newChatBtn" type="button" title="Start a new chat">New chat</button>
+  <button class="text-btn icon-only" id="settingsBtn" title="Settings — your API key" aria-label="Settings">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h0a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51h0a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v0a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+  </button>
+</header>
+
+<div class="app-layout" id="appLayout">
+  <aside class="sidebar" id="sidebar" aria-label="Saved chats">
+    <div class="sidebar-head">
+      <span>Chats</span>
+      <button class="new-chat-side" id="sidebarNewChat" type="button" aria-label="Start a new chat" title="Start a new chat">+</button>
+    </div>
+    <nav class="chat-list" id="chatList" aria-label="Browser saved chats"></nav>
+    <div class="sidebar-note">Saved in this browser</div>
+  </aside>
+
+  <section class="chat-shell" aria-label="Conversation">
+    <main id="chatMain">
+      <div class="turns" id="turns"></div>
+
+      <div class="empty" id="emptyState">
+        <div class="empty-head">What should we do?</div>
+        <div class="empty-sub">Clear answers styled with the app's built-in CSS library. Interactive controls run locally when they help.</div>
+        <div class="key-banner" id="keyBanner">
+          <span>No API key yet</span>
+          <button id="bannerKeyBtn" type="button">Add your key</button>
+        </div>
+      </div>
+    </main>
+
+    <footer>
+      <form class="composer" id="composerForm">
+        <div class="pill">
+          <textarea id="input" rows="1" placeholder="Ask anything…" autocomplete="off" enterkeyhint="send"></textarea>
+          <button id="sendBtn" type="submit" aria-label="Send" title="Send">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m22 2-7 20-4-9-9-4z"/><path d="M22 2 11 13"/></svg>
+          </button>
+        </div>
+      </form>
+      <div class="hint">Enter to send · Shift+Enter for a new line</div>
+    </footer>
+  </section>
+</div>
+
+<div class="overlay" id="cssOverlay" role="dialog" aria-modal="true" aria-labelledby="cssTitle">
+  <div class="modal-wrap">
+    <button class="close-x" id="closeCss" type="button" aria-label="Close">×</button>
+    <div class="modal css-modal">
+      <h2 id="cssTitle">Model CSS library</h2>
+      <p class="sub">This built-in stylesheet is injected into generated HTML answers. The same class guide is sent in the system prompt.</p>
+      <div class="css-library-content" id="cssLibraryContent"></div>
+    </div>
+  </div>
+</div>
+
+<div class="overlay" id="settingsOverlay">
+  <div class="modal-wrap">
+    <button class="close-x" id="closeSettings" aria-label="Close">×</button>
+    <div class="modal">
+      <h2>Settings</h2>
+      <p class="sub">Bring your own API key. Requests go directly from this browser to your provider — the key is stored only in this browser's localStorage.</p>
+
+      <div class="field">
+        <label for="providerSelect">Provider</label>
+        <select id="providerSelect"></select>
+      </div>
+
+      <div class="field">
+        <label for="keyInput">API key</label>
+        <input type="password" id="keyInput" placeholder="sk-…" autocomplete="off" spellcheck="false">
+      </div>
+
+      <div class="field">
+        <div class="field-label-row">
+          <label for="modelInput">Model</label>
+          <button class="ghost-btn" id="discoverBtn" type="button">Discover models</button>
+        </div>
+        <input type="text" id="modelInput" placeholder="model-name" autocomplete="off" spellcheck="false">
+        <div class="model-list" id="modelList" style="display:none"></div>
+        <div class="discover-status" id="discoverStatus"></div>
+      </div>
+
+      <div class="field">
+        <label for="baseInput">Base URL</label>
+        <input type="text" id="baseInput" placeholder="https://api.example.com/v1" autocomplete="off" spellcheck="false">
+        <p class="provider-hint" id="providerHint"></p>
+      </div>
+
+      <div class="modal-actions">
+        <button class="btn btn-primary" id="saveBtn" type="button">Save</button>
+        <button class="btn btn-ghost" id="testBtn" type="button">Test connection</button>
+        <button class="btn btn-ghost" id="clearKeyBtn" type="button">Clear key</button>
+      </div>
+      <div class="test-result" id="testResult"></div>
+
+      <p class="privacy">The key never leaves this page except in the request header to your chosen provider. Blocked-by-CORS providers (e.g. NVIDIA NIM) need the bundled proxy: <code>python3 serve_proxy.py</code>, then open http://127.0.0.1:8787/</p>
+    </div>
+  </div>
+</div>
+
+<script src="app.js"></script>
+</body>
+</html>

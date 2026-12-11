@@ -1,0 +1,991 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Chat</title>
+<script src="https://cdn.jsdelivr.net/npm/marked@12.0.2/marked.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/dompurify@3.1.5/dist/purify.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/mermaid@10.6.0/dist/mermaid.min.js"></script>
+<style>
+  :root {
+    --bg: #000;
+    --panel: #0d0d0d;
+    --panel-2: #161616;
+    --border: #1d1d1d;
+    --text: #ffffff;
+    --dim: #b5b5b5;
+    --muted: #888;
+    --faint: #555;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { height: 100%; }
+  body {
+    background: var(--bg); color: var(--text);
+    font: 400 16px/1.6 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Oxygen, Ubuntu, Cantarell, sans-serif;
+    display: flex; flex-direction: column; height: 100dvh; overflow: hidden;
+    -webkit-font-smoothing: antialiased; text-rendering: optimizeLegibility;
+  }
+  button { font: inherit; cursor: pointer; background: none; border: none; color: inherit; }
+  textarea, input, select { font: inherit; }
+
+  /* ---------- header ---------- */
+  header {
+    display: flex; align-items: center; gap: 16px;
+    padding: 11px 20px; border-bottom: 1px solid #141414; flex: 0 0 auto;
+  }
+  .wordmark { font-size: 13px; font-weight: 600; letter-spacing: .01em; }
+  .spacer { flex: 1; }
+  .meta { font-size: 11px; color: var(--faint); letter-spacing: .03em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 320px; }
+  .text-btn { color: var(--muted); font-size: 12px; padding: 6px 8px; border-radius: 6px; transition: color .15s; letter-spacing: .02em; }
+  .text-btn:hover { color: var(--text); }
+  .text-btn svg { width: 14px; height: 14px; display: block; }
+  .text-btn.icon-only { padding: 7px; }
+
+  /* ---------- main / turns ---------- */
+  main { flex: 1; overflow-y: auto; display: flex; flex-direction: column; }
+  main::-webkit-scrollbar { width: 6px; }
+  main::-webkit-scrollbar-track { background: transparent; }
+  main::-webkit-scrollbar-thumb { background: #262626; border-radius: 3px; }
+  main::-webkit-scrollbar-thumb:hover { background: #3a3a3a; }
+  main { scrollbar-color: #262626 transparent; scrollbar-width: thin; }
+  .turns {
+    flex: 1; width: 100%; max-width: 720px; margin: 0 auto;
+    padding: 34px 24px 16px; display: flex; flex-direction: column; gap: 28px;
+  }
+  .turn { display: flex; flex-direction: column; gap: 7px; }
+  .turn .who { font-size: 10.5px; letter-spacing: .14em; text-transform: uppercase; color: var(--faint); }
+  .turn.user .answer { color: var(--dim); font-size: 14.5px; line-height: 1.62; }
+  .turn.assistant .answer { color: var(--text); font-size: 16.5px; line-height: 1.62; }
+
+  .answer { animation: none; }
+  .answer.streaming { animation: streamIn .35s ease-out; }
+  .answer.fresh { animation: answerIn .6s cubic-bezier(.22,.61,.36,1); }
+  @keyframes streamIn {
+    0%   { opacity: .45; filter: blur(6px); transform: translateY(4px); }
+    100% { opacity: 1;  filter: blur(0); transform: translateY(0); }
+  }
+  @keyframes answerIn {
+    0%   { opacity: 0; filter: blur(10px); transform: translateY(10px); }
+    100% { opacity: 1; filter: blur(0);  transform: translateY(0); }
+  }
+  @keyframes blink { 50% { opacity: 0; } }
+  .cursor { display: inline-block; width: 2px; height: 1.05em; background: #fff; vertical-align: text-bottom; margin-left: 4px; animation: blink .9s steps(1) infinite; }
+  .error-box { color: #f87171 !important; }
+  .error-box strong { color: #fca5a5; }
+
+  /* ---------- markdown ---------- */
+  .md { font-size: inherit; color: inherit; }
+  .md h1, .md h2, .md h3, .md h4 { font-weight: 600; line-height: 1.32; letter-spacing: -.01em; margin: 1.15em 0 .45em; color: #fff; }
+  .md h1 { font-size: 1.45em; } .md h2 { font-size: 1.28em; } .md h3 { font-size: 1.12em; } .md h4 { font-size: 1.0em; }
+  .md p { margin: .55em 0; }
+  .md ul, .md ol { padding-left: 1.4em; margin: .55em 0; }
+  .md li { margin: .3em 0; }
+  .md blockquote { border-left: 2px solid #2e2e2e; padding: .2em 0 .2em 1em; color: #a3a3a3; margin: .75em 0; }
+  .md hr { border: none; border-top: 1px solid #1b1b1b; margin: 1.1em 0; }
+  .md strong { color: #fff; font-weight: 650; }
+  .md code:not(pre code) { background: #171717; color: #e0e0e0; border-radius: 5px; padding: .13em .4em; font-size: .85em; font-family: Consolas, "SFMono-Regular", Menlo, monospace; }
+  .md pre { background: #0a0a0a; border: 1px solid #1b1b1b; border-radius: 10px; padding: 14px 16px; overflow-x: auto; margin: .75em 0; }
+  .md pre code { font-family: Consolas, "SFMono-Regular", Menlo, monospace; font-size: 12.5px; line-height: 1.55; color: #eaeaea; background: none; padding: 0; }
+  .md table { border-collapse: collapse; width: 100%; margin: .75em 0; font-size: .9em; }
+  .md th, .md td { border: 1px solid #1f1f1f; padding: 7px 10px; text-align: left; vertical-align: top; }
+  .md th { background: #101010; font-weight: 600; color: #fff; }
+  .md a { color: #fff; text-decoration: underline; text-underline-offset: 2px; text-decoration-color: #444; }
+  .md img { max-width: 100%; border-radius: 10px; }
+  .diagram { border: 1px solid #1b1b1b; border-radius: 12px; background: #070707; padding: 14px; margin: .75em 0; overflow-x: auto; text-align: center; }
+  .diagram svg { max-width: 100%; height: auto; }
+  .diagram-error { border-color: rgba(248,113,113,.3); background: rgba(248,113,113,.05); }
+  .diagram-error .err-label { color: #f87171; font-size: 12px; font-weight: 600; margin-bottom: 8px; text-align: left; }
+  .diagram-error pre { margin: 0; text-align: left; font-size: 11.5px; color: #d8a1a1; }
+
+  /* ---------- empty state ---------- */
+  .empty {
+    flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center;
+    text-align: center; gap: 18px; padding: 24px;
+  }
+  .empty-head { font-size: 34px; font-weight: 300; letter-spacing: -.02em; }
+  .empty-sub { color: var(--faint); font-size: 13.5px; max-width: 400px; line-height: 1.6; }
+  .key-banner {
+    display: flex; align-items: center; gap: 14px;
+    border: 1px solid #1c1c1c; border-radius: 999px; padding: 8px 8px 8px 20px;
+    font-size: 12.5px; color: #999; letter-spacing: .01em;
+  }
+  .key-banner button { border-radius: 999px; padding: 8px 16px; background: #fff; color: #000; font-weight: 600; font-size: 12px; transition: transform .12s; }
+  .key-banner button:hover { transform: scale(1.04); }
+
+  /* ---------- composer pill ---------- */
+  footer { flex: 0 0 auto; padding: 12px 24px 14px; }
+  .composer { max-width: 720px; margin: 0 auto; }
+  .pill {
+    display: flex; align-items: center; gap: 8px;
+    background: #0a0a0a; border: 1px solid #1f1f1f; border-radius: 999px;
+    padding: 6px 6px 6px 22px; transition: border-color .2s;
+  }
+  .pill:focus-within { border-color: #383838; }
+  #input {
+    flex: 1; resize: none; background: transparent; border: none; outline: none;
+    color: var(--text); font-size: 15px; line-height: 1.45;
+    min-height: 38px; max-height: 160px; padding: 4px 0;
+  }
+  #input::placeholder { color: #4d4d4d; }
+  #sendBtn {
+    flex: 0 0 auto; width: 40px; height: 40px; border-radius: 50%;
+    background: #fff; color: #000; display: grid; place-items: center;
+    transition: transform .12s, opacity .15s;
+  }
+  #sendBtn:hover:not(:disabled) { transform: scale(1.07); }
+  #sendBtn:disabled { opacity: .28; cursor: not-allowed; }
+  #sendBtn svg { width: 17px; height: 17px; }
+  .hint { max-width: 720px; margin: 9px auto 0; font-size: 10.5px; color: #545454; letter-spacing: .05em; text-align: center; }
+  .provider-hint { display: none; font-size: 11px; color: #b99a45; line-height: 1.55; margin-top: 8px; }
+  .provider-hint code { color: #d8c27a; background: #171507; border-radius: 4px; padding: 1px 5px; }
+  .provider-hint.show { display: block; }
+
+  /* ---------- artifact iframes (model-generated HTML) ---------- */
+  .artifact { border: 1px solid #1b1b1b; border-radius: 12px; overflow: hidden; margin: .75em 0; background: #0b0b0b; }
+  .artifact-bar { display: flex; justify-content: space-between; padding: 4px 11px; font-family: Consolas, "SFMono-Regular", Menlo, monospace; font-size: 9.5px; letter-spacing: .1em; text-transform: uppercase; color: #5c5c5c; border-bottom: 1px solid #141414; background: #0d0d0d; }
+  .artifact-frame { width: 100%; border: 0; display: block; height: 220px; background: #0b0b0b; transition: height .25s; }
+
+  /* ---------- modal ---------- */
+  .overlay {
+    position: fixed; inset: 0; background: rgba(0,0,0,.72);
+    backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px);
+    display: none; align-items: center; justify-content: center; z-index: 50; padding: 18px;
+  }
+  .overlay.open { display: flex; }
+  .modal-wrap { position: relative; }
+  .modal {
+    width: 100%; max-width: 430px; max-height: 88dvh; overflow-y: auto;
+    background: #0c0c0c; border: 1px solid #1e1e1e; border-radius: 16px; padding: 24px;
+    animation: pop .2s ease-out;
+  }
+  @keyframes pop { from { transform: scale(.95) translateY(8px); opacity: 0; } }
+  .modal::-webkit-scrollbar { width: 5px; }
+  .modal::-webkit-scrollbar-track { background: transparent; }
+  .modal::-webkit-scrollbar-thumb { background: #262626; border-radius: 3px; }
+  .modal::-webkit-scrollbar-thumb:hover { background: #3a3a3a; }
+  .modal { scrollbar-color: #262626 transparent; scrollbar-width: thin; }
+  .close-x { position: absolute; top: 8px; right: 10px; color: #666; font-size: 22px; line-height: 1; padding: 4px 6px; }
+  .close-x:hover { color: #fff; }
+  .modal h2 { font-size: 16px; font-weight: 600; margin-bottom: 4px; }
+  .modal .sub { color: #777; font-size: 12.5px; line-height: 1.55; margin-bottom: 18px; }
+  .field { margin-bottom: 14px; }
+  .field label { display: block; font-size: 10.5px; font-weight: 600; letter-spacing: .1em; text-transform: uppercase; color: #777; margin-bottom: 6px; }
+  .field input, .field select {
+    width: 100%; font-size: 14px; color: #fff;
+    background: #151515; border: 1px solid #242424; border-radius: 10px;
+    padding: 10px 12px; outline: none; transition: border-color .15s;
+  }
+  .field input:focus, .field select:focus { border-color: #fff; }
+  .field input[type="password"] { letter-spacing: .08em; }
+  .field-label-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 6px; }
+  .field-label-row label { margin-bottom: 0; }
+  .ghost-btn {
+    border: 1px solid #242424; background: none; color: #aaa;
+    font-size: 11px; font-weight: 600; letter-spacing: .04em;
+    padding: 5px 12px; border-radius: 999px;
+    transition: color .15s, border-color .15s;
+  }
+  .ghost-btn:hover:not(:disabled) { color: #fff; border-color: #3a3a3a; }
+  .ghost-btn:disabled { opacity: .5; cursor: wait; }
+  .model-list {
+    margin-top: 8px; max-height: 172px; overflow-y: auto;
+    border: 1px solid #1b1b1b; border-radius: 10px;
+    background: #0a0a0a; padding: 4px;
+    display: none; flex-direction: column; gap: 2px;
+  }
+  .model-list::-webkit-scrollbar { width: 5px; }
+  .model-list::-webkit-scrollbar-thumb { background: #262626; border-radius: 3px; }
+  .model-option {
+    text-align: left; padding: 7px 10px; border-radius: 7px;
+    color: #cfcfcf; font-size: 12.5px; background: transparent;
+    font-family: Consolas, "SFMono-Regular", Menlo, monospace;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    transition: background .12s;
+  }
+  .model-option:hover { background: #1c1c1c; color: #fff; }
+  .model-option.current { background: #1a1a1a; color: #fff; font-weight: 600; box-shadow: inset 2px 0 0 #fff; }
+  .discover-status { font-size: 11.5px; margin-top: 7px; min-height: 16px; color: #777; line-height: 1.45; }
+  .discover-status.ok { color: #4ade80; }
+  .discover-status.fail { color: #f87171; }
+  .modal-actions { display: flex; gap: 10px; margin-top: 16px; flex-wrap: wrap; }
+  .btn { border-radius: 9px; padding: 10px 15px; font-weight: 600; font-size: 13px; transition: transform .1s, background .15s, color .15s; }
+  .btn:active { transform: scale(.96); }
+  .btn-primary { background: #fff; color: #000; }
+  .btn-ghost { background: none; color: #aaa; border: 1px solid #242424; }
+  .btn-ghost:hover { color: #fff; border-color: #3a3a3a; }
+  .test-result { font-size: 12.5px; margin-top: 12px; min-height: 18px; line-height: 1.5; }
+  .test-result.ok { color: #4ade80; }
+  .test-result.fail { color: #f87171; }
+  .privacy { font-size: 11px; color: #555; line-height: 1.55; margin-top: 14px; border-top: 1px solid #1a1a1a; padding-top: 12px; }
+  .privacy code { color: #999; }
+
+  @media (max-width: 560px) {
+    .empty-head { font-size: 26px; }
+    .meta { display: none; }
+    .field-row { grid-template-columns: 1fr; }
+    .hint { display: none; }
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <span class="wordmark">chat</span>
+  <div class="spacer"></div>
+  <span class="meta" id="modelBadge">No key yet</span>
+  <button class="text-btn" id="newChatBtn" title="Start a new chat">New</button>
+  <button class="text-btn icon-only" id="settingsBtn" title="Settings — your API key" aria-label="Settings">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h0a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51h0a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v0a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+  </button>
+</header>
+
+<main id="chatMain">
+  <div class="turns" id="turns"></div>
+
+  <div class="empty" id="emptyState">
+    <div class="empty-head">What should we do?</div>
+    <div class="empty-sub">Markdown answers with mermaid diagrams — plus interactive HTML artifacts rendered inline. Your API key stays in this browser.</div>
+    <div class="key-banner" id="keyBanner">
+      <span>No API key yet</span>
+      <button id="bannerKeyBtn" type="button">Add your key</button>
+    </div>
+  </div>
+</main>
+
+<footer>
+  <form class="composer" id="composerForm">
+    <div class="pill">
+      <textarea id="input" rows="1" placeholder="Ask anything…" autocomplete="off" enterkeyhint="send"></textarea>
+      <button id="sendBtn" type="submit" aria-label="Send" title="Send">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m22 2-7 20-4-9-9-4z"/><path d="M22 2 11 13"/></svg>
+      </button>
+    </div>
+  </form>
+  <div class="hint">Enter to send · Shift+Enter for a new line</div>
+</footer>
+
+<div class="overlay" id="settingsOverlay">
+  <div class="modal-wrap">
+    <button class="close-x" id="closeSettings" aria-label="Close">×</button>
+    <div class="modal">
+      <h2>Settings</h2>
+      <p class="sub">Bring your own API key. Requests go directly from this browser to your provider — the key is stored only in this browser's localStorage.</p>
+
+      <div class="field">
+        <label for="providerSelect">Provider</label>
+        <select id="providerSelect"></select>
+      </div>
+
+      <div class="field">
+        <label for="keyInput">API key</label>
+        <input type="password" id="keyInput" placeholder="sk-…" autocomplete="off" spellcheck="false">
+      </div>
+
+      <div class="field">
+        <div class="field-label-row">
+          <label for="modelInput">Model</label>
+          <button class="ghost-btn" id="discoverBtn" type="button">Discover models</button>
+        </div>
+        <input type="text" id="modelInput" placeholder="model-name" autocomplete="off" spellcheck="false">
+        <div class="model-list" id="modelList" style="display:none"></div>
+        <div class="discover-status" id="discoverStatus"></div>
+      </div>
+
+      <div class="field">
+        <label for="baseInput">Base URL</label>
+        <input type="text" id="baseInput" placeholder="https://api.example.com/v1" autocomplete="off" spellcheck="false">
+        <p class="provider-hint" id="providerHint"></p>
+      </div>
+
+      <div class="modal-actions">
+        <button class="btn btn-primary" id="saveBtn" type="button">Save</button>
+        <button class="btn btn-ghost" id="testBtn" type="button">Test connection</button>
+        <button class="btn btn-ghost" id="clearKeyBtn" type="button">Clear key</button>
+      </div>
+      <div class="test-result" id="testResult"></div>
+
+      <p class="privacy">The key never leaves this page except in the request header to your chosen provider. For CORS-blocked providers, serve this file locally (e.g. <code>python3 -m http.server</code>).</p>
+    </div>
+  </div>
+</div>
+
+<script>
+(() => {
+  'use strict';
+
+  /* ---------- configuration ---------- */
+  const PROVIDERS = {
+    openai:    { label: 'OpenAI',            base: 'https://api.openai.com/v1',     format: 'openai',    model: 'gpt-4o-mini' },
+    nim:       { label: 'NVIDIA NIM',        base: 'http://127.0.0.1:8787/nim/v1', format: 'openai', model: 'nvidia/llama-3.1-70b-instruct', hint: 'NVIDIA NIM sends no CORS headers, so the browser blocks direct calls. Run <code>python3 serve_proxy.py</code> in the app folder (stdlib-only) and open <code>http://127.0.0.1:8787/</code> — the proxy serves the app and forwards <code>/nim/*</code> to integrate.api.nvidia.com with CORS headers added.' },
+    openrouter:{ label: 'OpenRouter',        base: 'https://openrouter.ai/api/v1',   format: 'openai',    model: 'openai/gpt-4o-mini' },
+    groq:      { label: 'Groq',              base: 'https://api.groq.com/openai/v1', format: 'openai',    model: 'llama-3.3-70b-versatile' },
+    together:  { label: 'Together AI',       base: 'https://api.together.xyz/v1',    format: 'openai',    model: 'meta-llama/Llama-3.3-70B-Instruct-Turbo' },
+    mistral:   { label: 'Mistral',           base: 'https://api.mistral.ai/v1',      format: 'openai',    model: 'mistral-small-latest' },
+    ollama:    { label: 'Ollama (local)',    base: 'http://localhost:11434/v1',      format: 'openai',    model: 'llama3.1' },
+    lmstudio:  { label: 'LM Studio (local)', base: 'http://localhost:1234/v1',       format: 'openai',    model: 'local-model' },
+    anthropic: { label: 'Anthropic',         base: 'https://api.anthropic.com/v1',  format: 'anthropic', model: 'claude-sonnet-4-5' }
+  };
+
+  const SYSTEM_PROMPT = [
+    'You are a helpful, sharp assistant. Always respond in Markdown.',
+    '- Use headings, bullet lists, tables and fenced code blocks where they help.',
+    '- For diagrams, flowcharts, sequence diagrams, graphs, state diagrams or any visual structure, ALWAYS emit a fenced code block with language `mermaid`, for example:',
+    '  ```mermaid',
+    '  graph TD',
+    '    A-->B',
+    '  ```',
+    '- HTML ARTIFACTS: when a visual or interactive result would help (dashboards, quizzes, calculators, comparisons, timelines, interactive explainers, animations), emit a fenced code block with language `html` containing the body HTML (or a full document). It renders in a sandboxed iframe with a small built-in dark CSS library already loaded. Prefer artifacts only when interaction or rich layout genuinely adds value — plain markdown/mermaid otherwise.',
+    '- The artifact stylesheet gives you: .card1 (solid card), .card2 (accent top-border card), .card3 (dashed outline card), .grid (auto-fit columns), .grid-2 / .grid-3 (fixed columns), .row (flex row), .between (space-between), .stat-value / .stat-label, .badge .ok .warn .bad .info, .btn (.btn-primary, .btn-ghost, .btn-block), .callout (.ok .warn .bad), .meter with <i style="width:62%"></i> inside, .muted, .accent, .mono, styled tables, styled details/summary accordions, h1–h4, and spacer helpers .mt-1 .mt-2 .mb-1.',
+    '- Keep artifacts compact, accessible, keyboard-friendly, and self-contained: use vanilla JS inside <script> tags, inline SVG for vector graphics, no external URLs or libraries (they may fail or leak data).',
+    '- Example artifact block:',
+    '  ```html',
+    '  <div class="card2"><h2>Guide to Photosynthesis</h2><div class="row between"><div><div class="stat-value">6CO₂</div><div class="stat-label">reactant</div></div><button class="btn btn-primary" id="go">Explain</button></div><p class="muted">Click to continue.</p></div>',
+    '  <script>document.getElementById(\'go\').addEventListener(\'click\', () => alert(\'Two inputs, one leaf.\'))<' + '/script>',
+    '  ```',
+    '- Never nest HTML artifacts inside other fences; one ```html block per artifact. To show literal code samples instead of runnable UI, use any other language tag (e.g. ```xml or ```html source escaped).',
+    '- Keep answers tight and concrete.'
+  ].join('\n');
+
+  const SETTINGS_KEY = 'chatbot.settings.v1';
+  const HISTORY_KEY = 'chatbot.history.v1';
+
+  /* ---------- state ---------- */
+  let settings = loadSettings();
+  let history = loadHistory();
+  let streaming = false;
+  let abortController = null;
+  let diagramUid = 0;
+  let blurThrottle = 0;
+  let userScrolledUp = false;
+
+  /* ---------- elements ---------- */
+  const $ = id => document.getElementById(id);
+  const chatMain = $('chatMain'), turnsEl = $('turns'), emptyState = $('emptyState');
+  const input = $('input'), sendBtn = $('sendBtn'), form = $('composerForm');
+  const modelBadge = $('modelBadge');
+  const overlay = $('settingsOverlay');
+  const providerSelect = $('providerSelect'), keyInput = $('keyInput'), modelInput = $('modelInput'), baseInput = $('baseInput');
+  const saveBtn = $('saveBtn'), testBtn = $('testBtn'), clearKeyBtn = $('clearKeyBtn'), testResult = $('testResult');
+  const discoverBtn = $('discoverBtn'), modelList = $('modelList'), discoverStatus = $('discoverStatus');
+  const keyBanner = $('keyBanner');
+
+  /* ---------- storage ---------- */
+  function loadSettings() {
+    try {
+      const s = JSON.parse(localStorage.getItem(SETTINGS_KEY) || '{}');
+      return Object.assign({ provider: 'openai', base: '', model: '', key: '' }, s);
+    } catch (e) { return { provider: 'openai', base: '', model: '', key: '' }; }
+  }
+  function saveSettings() {
+    settings.provider = providerSelect.value;
+    settings.base = baseInput.value.trim() || (PROVIDERS[settings.provider] || {}).base || '';
+    settings.model = modelInput.value.trim();
+    settings.key = keyInput.value.trim();
+    localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings));
+    updateBadge();
+    keyBanner.style.display = settings.key ? 'none' : 'flex';
+  }
+  function loadHistory() {
+    try { return JSON.parse(localStorage.getItem(HISTORY_KEY) || '[]'); } catch (e) { return []; }
+  }
+  function saveHistory() {
+    try { localStorage.setItem(HISTORY_KEY, JSON.stringify(history.slice(-80))); } catch (e) {}
+  }
+
+  const providerHint = $('providerHint');
+  function syncProviderHint() {
+    const p = PROVIDERS[providerSelect.value];
+    if (p && p.hint) { providerHint.innerHTML = p.hint; providerHint.classList.add('show'); }
+    else { providerHint.innerHTML = ''; providerHint.classList.remove('show'); }
+  }
+
+  /* ---------- init ---------- */
+  Object.entries(PROVIDERS).forEach(([key, p]) => {
+    const opt = document.createElement('option');
+    opt.value = key; opt.textContent = p.label;
+    providerSelect.appendChild(opt);
+  });
+  providerSelect.value = settings.provider;
+  keyInput.value = settings.key;
+  modelInput.value = settings.model;
+  baseInput.value = settings.base;
+  const preset = PROVIDERS[settings.provider] || PROVIDERS.openai;
+  if (!settings.base) baseInput.value = preset.base;
+  if (!settings.model) modelInput.value = preset.model;
+  syncProviderHint();
+  updateBadge();
+  keyBanner.style.display = settings.key ? 'none' : 'flex';
+
+  function updateBadge() {
+    const p = PROVIDERS[settings.provider] || { label: settings.provider };
+    const model = settings.model || 'no model set';
+    modelBadge.textContent = p.label + ' · ' + model;
+  }
+
+  providerSelect.addEventListener('change', () => {
+    const p = PROVIDERS[providerSelect.value];
+    if (p) {
+      baseInput.value = p.base;
+      if (!modelInput.value.trim()) modelInput.value = p.model;
+    }
+    syncProviderHint();
+  });
+
+  /* ---------- model discovery ---------- */
+  async function discoverModels() {
+    modelList.innerHTML = '';
+    modelList.style.display = 'none';
+    discoverStatus.className = 'discover-status';
+    if (!keyInput.value.trim()) {
+      discoverStatus.className = 'discover-status fail';
+      discoverStatus.textContent = 'Add your API key first — discovery needs it.';
+      return;
+    }
+    const provider = PROVIDERS[providerSelect.value] || PROVIDERS.openai;
+    const base = (baseInput.value.trim() || provider.base).replace(/\/+$/, '');
+    const key = keyInput.value.trim();
+    discoverBtn.disabled = true;
+    discoverStatus.textContent = 'Discovering…';
+    try {
+      let models = [];
+      if (provider.format === 'anthropic') {
+        const res = await fetch(base + '/models', { headers: { 'x-api-key': key, 'anthropic-version': '2023-06-01' } });
+        if (!res.ok) throw new Error(await parseErrorResponse(res));
+        const data = await res.json();
+        models = (data.data || data.models || [])
+          .map(m => ({ id: m.id || m.model || m.name, label: m.display_name || m.id }))
+          .filter(m => m.id);
+      } else {
+        const res = await fetch(base + '/models', { headers: { Authorization: 'Bearer ' + key } });
+        if (!res.ok) throw new Error(await parseErrorResponse(res));
+        const data = await res.json();
+        models = (data.data || [])
+          .map(m => ({ id: m.id || m.model, label: m.id }))
+          .filter(m => m.id);
+      }
+      models.sort((a, b) => String(a.label).localeCompare(String(b.label)));
+      const current = modelInput.value.trim();
+      if (current && !models.some(m => m.id === current)) models.unshift({ id: current, label: current + ' — current' });
+
+      discoverStatus.className = 'discover-status ok';
+      discoverStatus.textContent = '✓ Found ' + models.length + ' models';
+      for (const m of models) {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'model-option' + (m.id === current ? ' current' : '');
+        b.dataset.modelId = m.id;
+        b.title = m.id;
+        b.textContent = m.label;
+        b.addEventListener('click', () => {
+          modelInput.value = m.id;
+          modelList.style.display = 'none';
+        });
+        modelList.appendChild(b);
+      }
+      modelList.style.display = 'flex';
+      requestAnimationFrame(() => {
+        const cur = modelList.querySelector('.model-option.current');
+        if (cur) cur.scrollIntoView({ block: 'nearest' });
+        modelList.scrollIntoView({ block: 'nearest' });
+      });
+    } catch (err) {
+      discoverStatus.className = 'discover-status fail';
+      discoverStatus.textContent = '✗ ' + explainError(err);
+    } finally {
+      discoverBtn.disabled = false;
+    }
+  }
+  discoverBtn.addEventListener('click', discoverModels);
+
+  /* ---------- interactive HTML artifacts ---------- */
+  // Premade dark design system injected into every sandboxed artifact iframe.
+  const ARTIFACT_CSS = `
+:root { color-scheme: dark; }
+* { box-sizing: border-box; }
+body { margin: 0; padding: 14px; background: #0e1014; color: #eceff4; font: 15px/1.55 -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, Cantarell, sans-serif; -webkit-font-smoothing: antialiased; }
+h1, h2, h3, h4 { line-height: 1.25; margin: .9em 0 .35em; color: #ffffff; letter-spacing: -0.01em; }
+h1 { font-size: 1.5rem; } h2 { font-size: 1.22rem; } h3 { font-size: 1.05rem; } h4 { font-size: .95rem; }
+p { margin: .5em 0; }
+ul, ol { padding-left: 1.3em; margin: .5em 0; }
+li { margin: .25em 0; }
+a { color: #8ab4ff; }
+code { background: #1c2230; border-radius: 4px; padding: .1em .4em; font-size: .88em; font-family: Consolas, 'SFMono-Regular', Menlo, monospace; }
+pre { background: #10141c; border: 1px solid #262c3a; border-radius: 8px; padding: 10px 12px; overflow: auto; }
+pre code { background: none; padding: 0; }
+.card1, .card2, .card3 { background: #141820; border: 1px solid #262c3a; border-radius: 14px; padding: 16px 18px; margin: .5em 0; }
+.card2 { background: linear-gradient(180deg, #171e28, #141820); border-top: 2px solid #8ab4ff; }
+.card3 { background: transparent; border-style: dashed; }
+.grid { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); margin: .6em 0; }
+.grid-2 { display: grid; gap: 12px; grid-template-columns: repeat(2, 1fr); margin: .6em 0; }
+.grid-3 { display: grid; gap: 12px; grid-template-columns: repeat(3, 1fr); margin: .6em 0; }
+@media (max-width: 560px) { .grid-2, .grid-3 { grid-template-columns: 1fr; } }
+.row { display: flex; align-items: center; gap: .6em; flex-wrap: wrap; }
+.between { justify-content: space-between; }
+.stat-value { font-size: 1.65rem; font-weight: 700; letter-spacing: -.02em; color: #fff; }
+.stat-label { font-size: .66rem; letter-spacing: .12em; text-transform: uppercase; color: #9aa3b2; margin-top: .25em; }
+.badge { display: inline-block; padding: 2px 10px; border-radius: 999px; font-size: .72rem; font-weight: 600; letter-spacing: .03em; border: 1px solid transparent; }
+.badge.ok { color: #4ade80; border-color: rgba(74,222,128,.35); background: rgba(74,222,128,.08); }
+.badge.warn { color: #fbbf24; border-color: rgba(251,191,36,.35); background: rgba(251,191,36,.08); }
+.badge.bad { color: #f87171; border-color: rgba(248,113,113,.35); background: rgba(248,113,113,.08); }
+.badge.info { color: #60a5fa; border-color: rgba(96,165,250,.35); background: rgba(96,165,250,.08); }
+.btn { display: inline-flex; align-items: center; gap: .4em; font: inherit; font-size: .85rem; font-weight: 600; color: #eceff4; background: #1a1f2a; border: 1px solid #262c3a; border-radius: 9px; padding: 8px 15px; cursor: pointer; transition: background .15s, transform .1s; }
+.btn:hover { background: #202736; }
+.btn:active { transform: scale(.96); }
+.btn-primary { background: #8ab4ff; border-color: #8ab4ff; color: #0b0e14; }
+.btn-primary:hover { background: #a3c3ff; }
+.btn-ghost { background: transparent; }
+.btn-block { width: 100%; justify-content: center; }
+.callout { border-left: 3px solid #60a5fa; background: #101622; border-radius: 8px; padding: 10px 14px; margin: .6em 0; }
+.callout.ok { border-color: #4ade80; background: #0f1a14; }
+.callout.warn { border-color: #fbbf24; background: #1a1710; }
+.callout.bad { border-color: #f87171; background: #1a1015; }
+.muted { color: #9aa3b2; }
+.accent { color: #8ab4ff; }
+.mono { font-family: Consolas, 'SFMono-Regular', Menlo, monospace; }
+.meter { height: 8px; border-radius: 4px; background: #1a1f2a; overflow: hidden; }
+.meter > i { display: block; height: 100%; background: linear-gradient(90deg, #8ab4ff, #c084fc); border-radius: 4px; }
+.mt-1 { margin-top: .5em; } .mt-2 { margin-top: 1em; } .mb-1 { margin-bottom: .5em; }
+table { width: 100%; border-collapse: collapse; font-size: .9em; margin: .6em 0; }
+th, td { border: 1px solid #262c3a; padding: 6px 10px; text-align: left; }
+th { background: #1a1f2a; color: #fff; }
+details { border: 1px solid #262c3a; border-radius: 10px; padding: 10px 14px; margin: .5em 0; background: #141820; }
+summary { cursor: pointer; font-weight: 600; color: #fff; }
+hr { border: none; border-top: 1px solid #262c3a; margin: 1em 0; }
+`;
+
+  const ARTIFACT_RESIZE_JS = [
+    '<script>',
+    '(function () {',
+    '  function report() {',
+    "    try { var h = Math.max(document.documentElement.scrollHeight, document.body ? document.body.scrollHeight : 0);",
+    "      parent.postMessage({ __artifact: 'height', height: Math.min(Math.max(h, 48), 2400) }, '*'); } catch (e) {}",
+    '  }',
+    '  if (window.ResizeObserver) { new ResizeObserver(report).observe(document.documentElement); if (document.body) new ResizeObserver(report).observe(document.body); }',
+    "  window.addEventListener('load', report);",
+    "  document.addEventListener('click', function () { setTimeout(report, 50); setTimeout(report, 300); }, true);",
+    "  document.addEventListener('input', function () { setTimeout(report, 200); }, true);",
+    '  report();',
+    '})();',
+    '</scr' + 'ipt>'
+  ].join('\n');
+
+  function buildArtifactDocument(html) {
+    const head = '<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">'
+      + '<meta name="color-scheme" content="dark"><style>' + ARTIFACT_CSS + '</style>';
+    let doc = html;
+    if (/<!doctype|<html[\s>]/i.test(doc)) {
+      if (/<head>/i.test(doc)) doc = doc.replace(/<head>/i, '<head>' + head);
+      else doc = doc.replace(/(<html[^>]*>)/i, '$1<head>' + head + '</head>');
+      if (/<\/body>/i.test(doc)) doc = doc.replace(/<\/body>/i, ARTIFACT_RESIZE_JS + '</body>');
+      else doc += ARTIFACT_RESIZE_JS;
+      return doc;
+    }
+    return '<!DOCTYPE html><html><head>' + head + '</head><body>' + doc + ARTIFACT_RESIZE_JS + '</body></html>';
+  }
+
+  function createArtifact(html) {
+    const wrap = document.createElement('div');
+    wrap.className = 'artifact';
+    const bar = document.createElement('div');
+    bar.className = 'artifact-bar';
+    bar.innerHTML = '<span>HTML · sandboxed</span><span>interactive</span>';
+    const frame = document.createElement('iframe');
+    frame.className = 'artifact-frame';
+    frame.sandbox = 'allow-scripts'; // no allow-same-origin: artifact cannot touch localStorage / parent DOM
+    frame.setAttribute('title', 'Interactive HTML artifact');
+    frame.setAttribute('referrerpolicy', 'no-referrer');
+    frame.setAttribute('loading', 'lazy');
+    frame.srcdoc = buildArtifactDocument(html);
+    wrap.appendChild(bar);
+    wrap.appendChild(frame);
+    return wrap;
+  }
+
+  window.addEventListener('message', e => {
+    const d = e.data;
+    if (!d || typeof d !== 'object' || d.__artifact !== 'height') return;
+    const h = Number(d.height);
+    if (!isFinite(h) || h < 24) return;
+    document.querySelectorAll('.artifact-frame').forEach(f => {
+      if (f.contentWindow === e.source) f.style.height = Math.min(2400, Math.ceil(h) + 8) + 'px';
+    });
+  });
+
+  /* ---------- rendering helpers ---------- */
+  function escapeHtml(s) {
+    return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  }
+
+  function renderMarkdown(md) {
+    let html = marked.parse(md || '', { gfm: true, breaks: true });
+    html = DOMPurify.sanitize(html, { ADD_ATTR: ['target', 'rel'] });
+    const container = document.createElement('div');
+    container.innerHTML = html;
+    container.querySelectorAll('pre code.language-mermaid').forEach(code => {
+      const pre = code.parentElement;
+      const div = document.createElement('div');
+      div.className = 'diagram';
+      div.textContent = code.textContent;
+      pre.replaceWith(div);
+    });
+    container.querySelectorAll('pre code.language-html').forEach(code => {
+      if (/ignore/.test((code.className || '').toLowerCase())) return;
+      const pre = code.parentElement;
+      pre.replaceWith(createArtifact(code.textContent));
+    });
+    return container.innerHTML;
+  }
+
+  const mermaidReady = (async () => {
+    try {
+      mermaid.initialize({ startOnLoad: false, theme: 'dark', securityLevel: 'strict', fontFamily: 'inherit' });
+    } catch (e) { /* library unavailable */ }
+  })();
+
+  async function renderMermaidIn(scopeEl) {
+    const diagrams = scopeEl.querySelectorAll('.diagram');
+    for (const d of diagrams) {
+      if (d.dataset.processed) continue;
+      d.dataset.processed = '1';
+      const text = d.textContent.trim();
+      const id = 'mmd-' + (++diagramUid);
+      try {
+        await mermaid.parse(text);
+        const { svg } = await mermaid.render(id, text);
+        d.outerHTML = svg;
+      } catch (err) {
+        const box = document.createElement('div');
+        box.className = 'diagram diagram-error';
+        box.dataset.processed = '1';
+        const label = document.createElement('div');
+        label.className = 'err-label';
+        label.textContent = '⚠ Diagram failed to render — source shown:';
+        const pre = document.createElement('pre');
+        pre.textContent = text;
+        box.append(label, pre);
+        d.replaceWith(box);
+      }
+    }
+  }
+
+  function scrollChat(force) {
+    if (force || !userScrolledUp) chatMain.scrollTop = chatMain.scrollHeight;
+  }
+  chatMain.addEventListener('scroll', () => {
+    userScrolledUp = chatMain.scrollHeight - chatMain.scrollTop - chatMain.clientHeight > 140;
+  });
+
+  function addTurn(role, text, fresh) {
+    const turn = document.createElement('div');
+    turn.className = 'turn ' + role;
+
+    const who = document.createElement('div');
+    who.className = 'who';
+    who.textContent = role === 'user' ? 'You' : 'Answer';
+
+    const answer = document.createElement('div');
+    answer.className = 'answer md';
+    answer.textContent = text;
+    if (role === 'user' && fresh) answer.classList.add('fresh');
+
+    turn.appendChild(who);
+    turn.appendChild(answer);
+    turnsEl.appendChild(turn);
+    updateEmptyState();
+    if (role === 'user') scrollChat(true);
+    return turn;
+  }
+
+  function pushStreamText(answerEl, text) {
+    answerEl.innerHTML = escapeHtml(text) + '<span class="cursor"></span>';
+    const now = performance.now();
+    if (now - blurThrottle > 160) {
+      blurThrottle = now;
+      answerEl.classList.remove('streaming');
+      void answerEl.offsetWidth;
+      answerEl.classList.add('streaming');
+    }
+    scrollChat(false);
+  }
+
+  async function finalizeAnswer(turn, text) {
+    const answer = turn.querySelector('.answer');
+    answer.classList.remove('streaming');
+    answer.innerHTML = renderMarkdown(text);
+    answer.classList.add('fresh');
+    turn.dataset.raw = text;
+    await renderMermaidIn(answer);
+    scrollChat(false);
+  }
+
+  function updateEmptyState() {
+    const hasTurns = turnsEl.querySelector('.turn') !== null;
+    emptyState.style.display = hasTurns ? 'none' : 'flex';
+    turnsEl.style.display = hasTurns ? 'flex' : 'none';
+  }
+
+  /* ---------- API ---------- */
+  function explainError(err) {
+    const msg = (err && err.message) ? err.message : String(err || 'unknown error');
+    if (/failed to fetch|networkerror|load failed|refused|ERR_/i.test(msg)) {
+      return 'Network error — the browser could not reach the endpoint (blocked by CORS, or the server is down). Open Settings to see the provider hint. NVIDIA NIM needs the bundled proxy: run python3 serve_proxy.py, then use Base URL http://127.0.0.1:8787/nim/v1.';
+    }
+    return msg;
+  }
+
+  function getActiveProvider() {
+    return PROVIDERS[settings.provider] || PROVIDERS.openai;
+  }
+
+  async function parseErrorResponse(res) {
+    let detail = '';
+    try {
+      const text = await res.text();
+      detail = text.slice(0, 300);
+    } catch (e) {}
+    if (res.status === 401 || res.status === 403) return 'Authentication failed (' + res.status + '). Check your API key. ' + detail;
+    if (res.status === 429) return 'Rate limited (' + res.status + '). ' + detail;
+    if (res.status === 404) return 'Not found (' + res.status + '). Check the base URL and model name. ' + detail;
+    return 'Request failed (' + res.status + '). ' + detail;
+  }
+
+  async function streamOpenAI(base, key, model, messages, onDelta) {
+    const res = await fetch(base.replace(/\/+$/, '') + '/chat/completions', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + key },
+      body: JSON.stringify({ model, messages, stream: true }),
+      signal: abortController ? abortController.signal : undefined
+    });
+    if (!res.ok) throw new Error(await parseErrorResponse(res));
+
+    const reader = res.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = '', full = '';
+
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+      const lines = buffer.split('\n');
+      buffer = lines.pop() || '';
+      for (const raw of lines) {
+        const line = raw.trim();
+        if (!line.startsWith('data:')) continue;
+        const data = line.slice(5).trim();
+        if (data === '[DONE]') return full;
+        try {
+          const json = JSON.parse(data);
+          const delta = json.choices?.[0]?.delta?.content || '';
+          if (delta) { full += delta; onDelta(full); }
+        } catch (e) {}
+      }
+    }
+    return full;
+  }
+
+  async function callAnthropic(base, key, model, messages, system) {
+    const res = await fetch(base.replace(/\/+$/, '') + '/messages', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-api-key': key,
+        'anthropic-version': '2023-06-01'
+      },
+      body: JSON.stringify({ model, max_tokens: 4096, system, messages }),
+      signal: abortController ? abortController.signal : undefined
+    });
+    if (!res.ok) throw new Error(await parseErrorResponse(res));
+    const data = await res.json();
+    return (data.content || [])
+      .filter(b => b.type === 'text' && b.text)
+      .map(b => b.text).join('\n') || '(no text returned)';
+  }
+
+  /* ---------- chat flow ---------- */
+  async function sendMessage(text) {
+    text = (text || '').trim();
+    if (!text || streaming) return;
+    if (!settings.key) { openSettings(); return; }
+
+    const provider = getActiveProvider();
+    const base = (settings.base || provider.base).replace(/\/+$/, '');
+    const model = settings.model || provider.model;
+    if (!model) { openSettings(); return; }
+
+    history.push({ role: 'user', content: text });
+    saveHistory();
+
+    addTurn('user', text, true);
+    input.value = '';
+    autoResize();
+
+    streaming = true;
+    sendBtn.disabled = true;
+    abortController = new AbortController();
+
+    const answerTurn = addTurn('assistant', '', false);
+    const answer = answerTurn.querySelector('.answer');
+
+    let full = '';
+    try {
+      const messages = [
+        ...(provider.format === 'openai' ? [{ role: 'system', content: SYSTEM_PROMPT }] : []),
+        ...history.slice(-20).map(m => ({ role: m.role, content: m.content }))
+      ];
+      if (provider.format === 'openai') {
+        full = await streamOpenAI(base, settings.key, model, messages, f => pushStreamText(answer, f));
+      } else {
+        // Anthropic takes system as a top-level param; strip it from the array
+        full = await callAnthropic(base, settings.key, model, messages.filter(m => m.role !== 'system'), SYSTEM_PROMPT);
+        pushStreamText(answer, full);
+      }
+      if (!full.trim()) full = '(the model returned no text)';
+    } catch (err) {
+      const msg = err && err.name === 'AbortError' ? 'Request cancelled.' : explainError(err);
+      answer.classList.remove('streaming');
+      answer.classList.add('error-box');
+      answer.innerHTML = '<strong>Error</strong><br>' + escapeHtml(msg);
+      answerTurn.dataset.raw = '';
+      streaming = false;
+      sendBtn.disabled = false;
+      abortController = null;
+      scrollChat(false);
+      input.focus();
+      return;
+    }
+
+    history.push({ role: 'assistant', content: full });
+    saveHistory();
+    await finalizeAnswer(answerTurn, full);
+
+    streaming = false;
+    sendBtn.disabled = false;
+    abortController = null;
+    scrollChat(true);
+    input.focus();
+  }
+
+  /* ---------- settings modal ---------- */
+  function openSettings() {
+    providerSelect.value = settings.provider;
+    keyInput.value = settings.key;
+    modelInput.value = settings.model;
+    baseInput.value = settings.base || (PROVIDERS[settings.provider] || {}).base || '';
+    testResult.textContent = '';
+    testResult.className = 'test-result';
+    modelList.innerHTML = '';
+    modelList.style.display = 'none';
+    discoverStatus.className = 'discover-status';
+    discoverStatus.textContent = '';
+    syncProviderHint();
+    overlay.classList.add('open');
+    setTimeout(() => keyInput.focus(), 60);
+  }
+  function closeSettings() { overlay.classList.remove('open'); }
+
+  $('settingsBtn').addEventListener('click', openSettings);
+  $('bannerKeyBtn').addEventListener('click', openSettings);
+  $('closeSettings').addEventListener('click', closeSettings);
+  overlay.addEventListener('click', e => { if (e.target === overlay) closeSettings(); });
+  document.addEventListener('keydown', e => { if (e.key === 'Escape') closeSettings(); });
+
+  saveBtn.addEventListener('click', () => {
+    saveSettings();
+    closeSettings();
+    updateEmptyState();
+  });
+
+  clearKeyBtn.addEventListener('click', () => {
+    keyInput.value = '';
+    saveSettings();
+    closeSettings();
+  });
+
+  testBtn.addEventListener('click', async () => {
+    testResult.className = 'test-result';
+    testResult.textContent = 'Testing…';
+    saveSettings();
+    const provider = getActiveProvider();
+    const base = settings.base || provider.base;
+    const model = settings.model || provider.model;
+    try {
+      let text = '';
+      if (provider.format === 'openai') {
+        const res = await fetch(base.replace(/\/+$/, '') + '/chat/completions', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + settings.key },
+          body: JSON.stringify({ model, max_tokens: 8, messages: [{ role: 'user', content: 'Reply with exactly: OK' }] })
+        });
+        if (!res.ok) throw new Error(await parseErrorResponse(res));
+        const data = await res.json();
+        text = data.choices?.[0]?.message?.content || '';
+      } else {
+        const res = await fetch(base.replace(/\/+$/, '') + '/messages', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'x-api-key': settings.key, 'anthropic-version': '2023-06-01' },
+          body: JSON.stringify({ model, max_tokens: 16, system: 'Reply with exactly: OK', messages: [{ role: 'user', content: 'Ping' }] })
+        });
+        if (!res.ok) throw new Error(await parseErrorResponse(res));
+        const data = await res.json();
+        text = (data.content || []).map(b => b.text).join('');
+      }
+      testResult.className = 'test-result ok';
+      testResult.textContent = '✓ Connection OK — model replied: ' + text.slice(0, 80).trim();
+    } catch (err) {
+      testResult.className = 'test-result fail';
+      testResult.textContent = '✗ ' + explainError(err);
+    }
+  });
+
+  /* ---------- form / events ---------- */
+  form.addEventListener('submit', e => {
+    e.preventDefault();
+    sendMessage(input.value);
+  });
+
+  input.addEventListener('keydown', e => {
+    if (e.key === 'Enter' && !e.shiftKey) {
+      e.preventDefault();
+      sendMessage(input.value);
+    }
+  });
+  input.addEventListener('input', autoResize);
+  function autoResize() {
+    input.style.height = 'auto';
+    input.style.height = Math.min(input.scrollHeight, 160) + 'px';
+  }
+
+  $('newChatBtn').addEventListener('click', () => {
+    history = [];
+    saveHistory();
+    turnsEl.innerHTML = '';
+    updateEmptyState();
+    input.focus();
+  });
+
+  /* ---------- restore ---------- */
+  async function restore() {
+    if (!history.length) { updateEmptyState(); return; }
+    for (const m of history) {
+      const turn = addTurn(m.role, '', false);
+      const answer = turn.querySelector('.answer');
+      if (m.role === 'user') {
+        answer.textContent = m.content;
+        answer.classList.add('fresh');
+      } else {
+        answer.innerHTML = renderMarkdown(m.content);
+        answer.classList.add('fresh');
+        turn.dataset.raw = m.content;
+        await renderMermaidIn(answer);
+      }
+    }
+    scrollChat(true);
+  }
+
+  updateEmptyState();
+  restore();
+})();
+</script>
+</body>
+</html>
